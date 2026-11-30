@@ -1,0 +1,62 @@
+[
+    {
+        "name": "_clsk",
+        "value": "1x7vrkt%5E1796019621909%5E6%5E1%5Eq.clarity.ms%2Fcollect",
+        "domain": ".quizrr.in",
+        "hostOnly": false,
+        "path": "/",
+        "secure": false,
+        "httpOnly": false,
+        "sameSite": null,
+        "session": false,
+        "firstPartyDomain": "",
+        "partitionKey": null,
+        "expirationDate": 1796106021,
+        "storeId": null
+    },
+    {
+        "name": "_clck",
+        "value": "dex77x%5E2%5Egbl%5E0%5E2525",
+        "domain": ".quizrr.in",
+        "hostOnly": false,
+        "path": "/",
+        "secure": false,
+        "httpOnly": false,
+        "sameSite": null,
+        "session": false,
+        "firstPartyDomain": "",
+        "partitionKey": null,
+        "expirationDate": 1827555548,
+        "storeId": null
+    },
+    {
+        "name": "g_state",
+        "value": "{\"i_l\":1,\"i_ll\":1796019576752,\"i_b\":\"g7nrI1DEof04DaxFzJd8UgcKNvqrnyAva91+Gh2qzJg\",\"i_e\":{\"enable_itp_optimization\":24},\"i_et\":1796019576752,\"i_p\":1796105977037}",
+        "domain": "app.quizrr.in",
+        "hostOnly": true,
+        "path": "/",
+        "secure": false,
+        "httpOnly": false,
+        "sameSite": null,
+        "session": false,
+        "firstPartyDomain": "",
+        "partitionKey": null,
+        "expirationDate": 1811571577,
+        "storeId": null
+    },
+    {
+        "name": "token",
+        "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJfaWQiOiI2YTY1ZWMxZTUzZThhZWZhMWM0YmJjMWYiLCJuYW1lIjoiU2lyZWVuIiwiZW1haWwiOiJzaXJlZW55YWRhdkBnbWFpbC5jb20iLCJ1c2VyVHlwZSI6InN0dWRlbnQiLCJpYXQiOjE3OTYwMTk2MTcsImV4cCI6MTc5ODYxMTYxN30.6Kcr5BwiP2jHNl5thXibqRXXYrnPTKtCf0sEBFqENdc",
+        "domain": ".quizrr.in",
+        "hostOnly": false,
+        "path": "/",
+        "secure": true,
+        "httpOnly": false,
+        "sameSite": "lax",
+        "session": false,
+        "firstPartyDomain": "",
+        "partitionKey": null,
+        "expirationDate": 1798611616.509,
+        "storeId": null
+    }
+]

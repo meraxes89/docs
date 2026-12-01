@@ -62,27 +62,43 @@ async fn main() {
 
     for (vid, title) in target_ids {
         let t = Instant::now();
-        match yt.get_stream_url(&vid, &audio_filter).await {
-            Ok(url) => {
+        match yt.get_video_info(&vid).await {
+            Ok(info) => {
                 let dur = t.elapsed();
-                let host = url.split('/').nth(2).unwrap_or("unknown");
-                let tf = Instant::now();
-                match http.get(&url).header("Range", "bytes=0-65535").send().await {
-                    Ok(r) => {
-                        let status = r.status();
-                        let cl = r
-                            .headers()
-                            .get("content-range")
-                            .and_then(|v| v.to_str().ok())
-                            .unwrap_or("-")
-                            .to_string();
-                        let n = r.bytes().await.map(|b| b.len()).unwrap_or(0);
-                        println!(
-                            "  [{} | {}] host={} resolve={:?} status={} bytes={} content-range={} fetch={:?}",
-                            vid, title, host, dur, status, n, cl, tf.elapsed()
-                        );
+                match innertube_rs::endpoints::player::select_format(&info, &audio_filter) {
+                    Ok(fmt) => {
+                        let itag = fmt.itag;
+                        let mime = &fmt.mime_type;
+                        let bitrate = fmt.bitrate;
+                        let aq = fmt.audio_quality.as_deref().unwrap_or("-");
+                        let sr = fmt.audio_sample_rate.as_deref().unwrap_or("-");
+                        let ch = fmt.audio_channels.unwrap_or(0);
+                        match innertube_rs::endpoints::player::resolve_stream_url(fmt, &yt.player.decipherer) {
+                            Ok(url) => {
+                                let host = url.split('/').nth(2).unwrap_or("unknown");
+                                let tf = Instant::now();
+                                match http.get(&url).header("Range", "bytes=0-65535").send().await {
+                                    Ok(r) => {
+                                        let status = r.status();
+                                        let cl = r
+                                            .headers()
+                                            .get("content-range")
+                                            .and_then(|v| v.to_str().ok())
+                                            .unwrap_or("-")
+                                            .to_string();
+                                        let n = r.bytes().await.map(|b| b.len()).unwrap_or(0);
+                                        println!(
+                                            "  [{} | {}] itag={} mime={:?} bitrate={}bps aq={} sr={}Hz ch={} host={} resolve={:?} status={} bytes={} range={} fetch={:?}",
+                                            vid, title, itag, mime, bitrate, aq, sr, ch, host, dur, status, n, cl, tf.elapsed()
+                                        );
+                                    }
+                                    Err(e) => println!("  [{} | {}] resolve={:?} HTTP ERR: {}", vid, title, dur, e),
+                                }
+                            }
+                            Err(e) => println!("  [{} | {}] DECIPHER ERR ({:?}): {}", vid, title, dur, e),
+                        }
                     }
-                    Err(e) => println!("  [{} | {}] resolve={:?} HTTP ERR: {}", vid, title, dur, e),
+                    Err(e) => println!("  [{} | {}] FORMAT ERR ({:?}): {}", vid, title, dur, e),
                 }
             }
             Err(e) => println!("  [{} | {}] RESOLVE ERR ({:?}): {}", vid, title, t.elapsed(), e),

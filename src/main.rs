@@ -76,16 +76,16 @@ async fn main() {
     {
         println!("\n================ 2. rustypipe-botguard (0.1.2) ================");
         let t_bg = Instant::now();
-        match rustypipe_botguard::BotguardBuilder::default().build().await {
+        match rustypipe_botguard::BotguardBuilder::default().init().await {
             Ok(mut bg) => {
-                println!("Botguard::build(): OK in {:?}", t_bg.elapsed());
+                println!("Botguard::init(): OK in {:?}", t_bg.elapsed());
                 let t_pot = Instant::now();
-                match bg.get_po_token("5NV6Rdv1a3I").await {
-                    Ok(pot) => println!("get_po_token(5NV6Rdv1a3I): OK in {:?}, len={}", t_pot.elapsed(), pot.len()),
-                    Err(e) => println!("get_po_token: ERR ({:?}): {}", t_pot.elapsed(), e),
+                match bg.mint_token("5NV6Rdv1a3I").await {
+                    Ok(pot) => println!("mint_token(5NV6Rdv1a3I): OK in {:?}, len={}", t_pot.elapsed(), pot.len()),
+                    Err(e) => println!("mint_token: ERR ({:?}): {}", t_pot.elapsed(), e),
                 }
             }
-            Err(e) => println!("Botguard::build(): ERR in {:?}: {}", t_bg.elapsed(), e),
+            Err(e) => println!("Botguard::init(): ERR in {:?}: {}", t_bg.elapsed(), e),
         }
     }
 

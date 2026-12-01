@@ -1,10 +1,9 @@
 use std::time::Instant;
 use innertube_rs::{FormatFilter, FormatType, Innertube, QualityPreference, SearchResultItem};
-use rustypipe::client::{ClientType, RustyPipe};
 
 #[tokio::main]
 async fn main() {
-    println!("=== Streamify Rust Extractor Probe ===");
+    println!("=== Streamify Rust Extractor Probe (innertube-rs 0.12.0) ===");
     println!("Target arch: {}, os: {}", std::env::consts::ARCH, std::env::consts::OS);
 
     let http = reqwest::Client::builder()
@@ -87,29 +86,5 @@ async fn main() {
             }
             Err(e) => println!("Botguard::init(): ERR in {:?}: {}", t_bg.elapsed(), e),
         }
-    }
-
-    // =========================================================================
-    // 3. rustypipe (0.11.4) Summary Probe
-    // =========================================================================
-    println!("\n================ 3. rustypipe (0.11.4) ================");
-    let rp = RustyPipe::new();
-    for (vid, _) in &test_videos {
-        let t = Instant::now();
-        match rp.query().player(vid).await {
-            Ok(p) => {
-                if let Some(a) = p.audio_streams.iter().max_by_key(|s| s.bitrate) {
-                    let tf = Instant::now();
-                    let status = http.get(&a.url).header("Range", "bytes=0-65535").send().await.map(|r| r.status().to_string()).unwrap_or_else(|e| e.to_string());
-                    println!("  DEFAULT [{}]: resolve={:?}, itag={}, status={}, fetch={:?}", vid, t.elapsed(), a.itag, status, tf.elapsed());
-                }
-            }
-            Err(e) => println!("  DEFAULT [{}]: ERR ({:?}): {}", vid, t.elapsed(), e),
-        }
-    }
-    let t_d = Instant::now();
-    match rp.query().player_from_client("5NV6Rdv1a3I", ClientType::Desktop).await {
-        Ok(p) => println!("  Desktop [5NV6Rdv1a3I]: OK ({:?}, {} audio)", t_d.elapsed(), p.audio_streams.len()),
-        Err(e) => println!("  Desktop [5NV6Rdv1a3I]: ERR ({:?}): {}", t_d.elapsed(), e),
     }
 }

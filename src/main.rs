@@ -1,17 +1,9 @@
 use std::time::Instant;
-use innertube_rs::{FormatFilter, FormatType, Innertube, QualityPreference, SearchResultItem};
+use innertube_rs::{FormatFilter, FormatType, Innertube, QualityPreference};
 
 #[tokio::main]
 async fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let query = if args.is_empty() {
-        "blinding lights".to_string()
-    } else {
-        args.join(" ")
-    };
-
-    println!("=== yt_probe ({} / {}) ===", std::env::consts::ARCH, std::env::consts::OS);
-    println!("Query: {:?}", query);
+    println!("=== yt_probe Elite Audio & Multi-Link Check ({} / {}) ===", std::env::consts::ARCH, std::env::consts::OS);
 
     let http = reqwest::Client::builder()
         .user_agent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
@@ -19,7 +11,7 @@ async fn main() {
         .unwrap();
 
     let t_init = Instant::now();
-    let yt = match Innertube::new().await {
+    let mut yt = match Innertube::new().await {
         Ok(c) => {
             println!("Innertube::new(): OK in {:?}", t_init.elapsed());
             c
@@ -30,90 +22,120 @@ async fn main() {
         }
     };
 
-    let audio_filter = FormatFilter {
+    #[cfg(feature = "botguard")]
+    {
+        let t_bg = Instant::now();
+        match rustypipe_botguard::BotguardBuilder::default().init().await {
+            Ok(mut bg) => {
+                let t_pot = Instant::now();
+                match bg.mint_token("4NRXx6U8ABQ").await {
+                    Ok(pot) => {
+                        println!("Botguard mint_token: OK in {:?} (init {:?}), len={}", t_pot.elapsed(), t_bg.elapsed(), pot.len());
+                        yt.session.po_token = Some(pot);
+                    }
+                    Err(e) => println!("Botguard mint_token ERR: {}", e),
+                }
+            }
+            Err(e) => println!("Botguard::init ERR: {}", e),
+        }
+    }
+
+    // 1. Inspect ALL audio formats for Blinding Lights (4NRXx6U8ABQ)
+    println!("\n--- 1. All Audio Formats for 4NRXx6U8ABQ (Blinding Lights) ---");
+    match yt.get_video_info("4NRXx6U8ABQ").await {
+        Ok(info) => {
+            if let Some(sd) = &info.streaming_data {
+                for f in sd.adaptive_formats.iter().filter(|f| f.is_audio_only()) {
+                    println!(
+                        "  [default] itag={} mime={:?} bitrate={}bps aq={} sr={}Hz ch={}",
+                        f.itag,
+                        f.mime_type,
+                        f.bitrate,
+                        f.audio_quality.as_deref().unwrap_or("-"),
+                        f.audio_sample_rate.as_deref().unwrap_or("-"),
+                        f.audio_channels.unwrap_or(0)
+                    );
+                }
+            }
+        }
+        Err(e) => println!("  [default] get_video_info ERR: {}", e),
+    }
+
+    let opus_filter = FormatFilter {
+        format_type: FormatType::AudioOnly,
+        quality: QualityPreference::Highest,
+        container: Some("webm".to_string()),
+    };
+    let any_audio_filter = FormatFilter {
         format_type: FormatType::AudioOnly,
         quality: QualityPreference::Highest,
         container: None,
     };
 
-    // If query looks like an 11-char videoId without spaces, resolve directly; otherwise search first
-    let target_ids: Vec<(String, String)> = if query.len() == 11 && !query.contains(' ') {
-        vec![(query.clone(), query.clone())]
-    } else {
-        let t_s = Instant::now();
-        match yt.search(&query, None).await {
-            Ok(res) => {
-                println!("search({:?}): OK ({} items, {:?})", query, res.items.len(), t_s.elapsed());
-                res.items
-                    .into_iter()
-                    .filter_map(|item| match item {
-                        SearchResultItem::Video(v) => Some((v.video_id, v.title)),
-                        _ => None,
-                    })
-                    .take(3)
-                    .collect()
-            }
-            Err(e) => {
-                println!("search({:?}): ERR ({:?}): {}", query, t_s.elapsed(), e);
-                return;
-            }
-        }
-    };
+    println!("\n--- 2. YTMUSIC client check for 4NRXx6U8ABQ (Opus webm) ---");
+    match yt.get_music_streaming_data("4NRXx6U8ABQ", &opus_filter).await {
+        Ok(fmt) => println!(
+            "  YTMUSIC Opus: itag={} mime={:?} bitrate={}bps sr={}Hz",
+            fmt.itag, fmt.mime_type, fmt.bitrate, fmt.audio_sample_rate.as_deref().unwrap_or("-")
+        ),
+        Err(e) => println!("  YTMUSIC Opus ERR: {}", e),
+    }
 
-    for (vid, title) in target_ids {
+    // 3. Solve 5 links (Opus preferred, fallback to highest audio) + Range fetch
+    let tracks = [
+        ("4NRXx6U8ABQ", "The Weeknd - Blinding Lights"),
+        ("5NV6Rdv1a3I", "Daft Punk - Get Lucky"),
+        ("dQw4w9WgXcQ", "Rick Astley - Never Gonna Give You Up"),
+        ("kJQP7kiw5Fk", "Luis Fonsi - Despacito"),
+        ("JGwWNGJdvx8", "Ed Sheeran - Shape of You"),
+    ];
+
+    println!("\n--- 3. Multi-Link Solve & Range Probe (Opus webm preferred -> fallback) ---");
+    for (vid, title) in &tracks {
         let t = Instant::now();
-        match yt.get_video_info(&vid).await {
+        match yt.get_video_info(vid).await {
             Ok(info) => {
                 let dur = t.elapsed();
-                match innertube_rs::endpoints::player::select_format(&info, &audio_filter) {
-                    Ok(fmt) => {
-                        let itag = fmt.itag;
-                        let mime = &fmt.mime_type;
-                        let bitrate = fmt.bitrate;
-                        let aq = fmt.audio_quality.as_deref().unwrap_or("-");
-                        let sr = fmt.audio_sample_rate.as_deref().unwrap_or("-");
-                        let ch = fmt.audio_channels.unwrap_or(0);
-                        match innertube_rs::endpoints::player::resolve_stream_url(fmt, &yt.player.decipherer) {
+                let fmt = innertube_rs::endpoints::player::select_format(&info, &opus_filter)
+                    .or_else(|_| innertube_rs::endpoints::player::select_format(&info, &any_audio_filter));
+                match fmt {
+                    Ok(f) => {
+                        match innertube_rs::endpoints::player::resolve_stream_url_full(
+                            f,
+                            &yt.player.decipherer,
+                            yt.session.po_token.as_deref(),
+                            None,
+                        ) {
                             Ok(url) => {
-                                let host = url.split('/').nth(2).unwrap_or("unknown");
                                 let tf = Instant::now();
                                 match http.get(&url).header("Range", "bytes=0-65535").send().await {
                                     Ok(r) => {
                                         let status = r.status();
-                                        let cl = r
-                                            .headers()
-                                            .get("content-range")
-                                            .and_then(|v| v.to_str().ok())
-                                            .unwrap_or("-")
-                                            .to_string();
                                         let n = r.bytes().await.map(|b| b.len()).unwrap_or(0);
                                         println!(
-                                            "  [{} | {}] itag={} mime={:?} bitrate={}bps aq={} sr={}Hz ch={} host={} resolve={:?} status={} bytes={} range={} fetch={:?}",
-                                            vid, title, itag, mime, bitrate, aq, sr, ch, host, dur, status, n, cl, tf.elapsed()
+                                            "  [{} | {}]: itag={} mime={:?} bitrate={}bps sr={}Hz resolve={:?} status={} bytes={} fetch={:?}",
+                                            vid,
+                                            title,
+                                            f.itag,
+                                            f.mime_type,
+                                            f.bitrate,
+                                            f.audio_sample_rate.as_deref().unwrap_or("-"),
+                                            dur,
+                                            status,
+                                            n,
+                                            tf.elapsed()
                                         );
                                     }
-                                    Err(e) => println!("  [{} | {}] resolve={:?} HTTP ERR: {}", vid, title, dur, e),
+                                    Err(e) => println!("  [{} | {}]: HTTP ERR: {}", vid, title, e),
                                 }
                             }
-                            Err(e) => println!("  [{} | {}] DECIPHER ERR ({:?}): {}", vid, title, dur, e),
+                            Err(e) => println!("  [{} | {}]: DECIPHER ERR: {}", vid, title, e),
                         }
                     }
-                    Err(e) => println!("  [{} | {}] FORMAT ERR ({:?}): {}", vid, title, dur, e),
+                    Err(e) => println!("  [{} | {}]: FORMAT ERR: {}", vid, title, e),
                 }
             }
-            Err(e) => println!("  [{} | {}] RESOLVE ERR ({:?}): {}", vid, title, t.elapsed(), e),
-        }
-    }
-
-    #[cfg(feature = "botguard")]
-    {
-        let t_bg = Instant::now();
-        if let Ok(mut bg) = rustypipe_botguard::BotguardBuilder::default().init().await {
-            let t_pot = Instant::now();
-            match bg.mint_token("4NRXx6U8ABQ").await {
-                Ok(pot) => println!("Botguard mint_token: OK in {:?} (init {:?}), len={}", t_pot.elapsed(), t_bg.elapsed(), pot.len()),
-                Err(e) => println!("Botguard mint_token ERR: {}", e),
-            }
+            Err(e) => println!("  [{} | {}]: RESOLVE ERR ({:?}): {}", vid, title, t.elapsed(), e),
         }
     }
 }

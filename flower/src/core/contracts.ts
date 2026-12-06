@@ -55,10 +55,10 @@ export const ORGANS = Object.freeze({
 });
 export const ORGAN_COUNT = 6;
 
-/** Geometry budgets (default Tier 2). */
+/** Geometry budgets (v2 calibration: ultra-fine micro-stippling). */
 export const BUDGETS = Object.freeze({
-  SURF: 60000,
-  FUZZ: 15000,
+  SURF: 110000,
+  FUZZ: 35000,
   CONN: 6000,
 });
 

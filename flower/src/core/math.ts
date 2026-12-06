@@ -131,6 +131,30 @@ export function applyBasis(out: Vec3, m: Float32Array, x: number, y: number, z: 
   return out;
 }
 
+/**
+ * Orthonormal row-major 3x3 basis mapping flower-local +Y onto the given
+ * facing axis (row 1 = axis). Singularity-free helper choice like the
+ * Bishop frames. Used by the v2 axis-specified bouquet composition.
+ */
+export function axisBasis(out: Float32Array, ax: number, ay: number, az: number): Float32Array {
+  let l = Math.hypot(ax, ay, az) || 1;
+  const yx = ax / l, yy = ay / l, yz = az / l;
+  // helper perpendicular to the axis, away from the world-up singularity
+  let hx = 0, hy = 0, hz = 1;
+  if (Math.abs(yy) > 0.95) { hx = 1; hy = 0; hz = 0; }
+  // x = normalize(helper x axis)
+  let xx = hy * yz - hz * yy, xy = hz * yx - hx * yz, xz = hx * yy - hy * yx;
+  l = Math.hypot(xx, xy, xz) || 1;
+  xx /= l; xy /= l; xz /= l;
+  // z = x x y
+  const zx = xy * yz - xz * yy, zy = xz * yx - xx * yz, zz = xx * yy - xy * yx;
+  // Column-major semantic: column 0/1/2 = images of local X/Y/Z, stored row-major.
+  out[0] = xx; out[1] = yx; out[2] = zx;
+  out[3] = xy; out[4] = yy; out[5] = zy;
+  out[6] = xz; out[7] = yz; out[8] = zz;
+  return out;
+}
+
 export const clamp = (x: number, lo: number, hi: number): number => (x < lo ? lo : x > hi ? hi : x);
 export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 export const smoothstep = (lo: number, hi: number, x: number): number => {

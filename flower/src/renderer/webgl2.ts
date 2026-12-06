@@ -15,8 +15,8 @@ interface Prog {
   u: Record<string, WebGLUniformLocation | null>;
 }
 
-const FOV = 0.6458; // ~37 deg
-const CENTER_Y = 1.08;
+const FOV = 0.6632; // 38 deg
+const CENTER_Y = -0.10;
 
 function compile(gl: WebGL2RenderingContext, type: number, src: string): WebGLShader {
   const s = gl.createShader(type)!;
@@ -91,8 +91,8 @@ export class WebGL2Renderer implements IBotanicalRenderer {
 
   private initGL(): void {
     const gl = this.gl;
-    this.core = link(gl, SURF_CORE_VS, SURF_CORE_FS, ['uVP', 'uTime', 'uPointer', 'uWind', 'uPointScale', 'uCamDist']);
-    this.halo = link(gl, SURF_HALO_VS, SURF_HALO_FS, ['uVP', 'uTime', 'uPointer', 'uWind', 'uPointScale', 'uCamDist']);
+    this.core = link(gl, SURF_CORE_VS, SURF_CORE_FS, ['uVP', 'uTime', 'uPointer', 'uWind', 'uPointScale', 'uCamDist', 'uDpr']);
+    this.halo = link(gl, SURF_HALO_VS, SURF_HALO_FS, ['uVP', 'uTime', 'uPointer', 'uWind', 'uPointScale', 'uCamDist', 'uDpr']);
     this.fuzz = link(gl, FUZZ_VS, FUZZ_FS, ['uVP', 'uTime', 'uPointer', 'uWind']);
     this.conn = link(gl, CONN_VS, CONN_FS, ['uVP', 'uTime', 'uPointer', 'uWind']);
     this.kdown = link(gl, FSQ_VS, KAWASE_DOWN_FS, ['uTex', 'uTexel']);
@@ -203,19 +203,20 @@ export class WebGL2Renderer implements IBotanicalRenderer {
     this.quarterFB = quarter[0]; this.quarterTex = quarter[1];
     const aspect = w / h;
     const t = Math.tan(FOV / 2);
-    this.camDist = Math.max(3.55, 1.02 / (t * aspect));
+    this.camDist = Math.max(5.0, 1.38 / (t * aspect));
     mat4Perspective(this.proj, FOV, aspect, 0.5, 16.0);
     const pointScale = h / (2 * t);
     for (const pr of [this.core, this.halo]) {
       gl.useProgram(pr.p);
       gl.uniform1f(pr.u.uPointScale, pointScale);
+      gl.uniform1f(pr.u.uDpr, this.dpr);
     }
   }
 
   render(s: FrameState): void {
     const gl = this.gl;
     // Camera: subtle damped parallax orbit.
-    const yaw = s.pointerX * 0.10, pitch = 0.50 - s.pointerY * 0.07;
+    const yaw = s.pointerX * 0.10, pitch = 0.12 - s.pointerY * 0.07;
     const cp = Math.cos(pitch);
     mat4LookAt(this.view,
       Math.sin(yaw) * cp * this.camDist, CENTER_Y + Math.sin(pitch) * this.camDist, Math.cos(yaw) * cp * this.camDist,
@@ -250,14 +251,9 @@ export class WebGL2Renderer implements IBotanicalRenderer {
     gl.bindVertexArray(this.fuzzVAO);
     gl.drawArrays(gl.LINES, 0, s.fuzzVerts);
 
-    // Pass 3 — gossamer silk web (additive shimmer).
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-    gl.useProgram(this.conn.p);
-    this.setSwayUniforms(this.conn, s);
-    gl.bindVertexArray(this.connVAO);
-    gl.drawArrays(gl.LINES, 0, s.connVerts);
-
-    // Pass 4 — 1/4-res dual Kawase bloom chain + ACES composite.
+    // Pass 3 — bloom chain runs BEFORE the gossamer pass so the additive
+    // silk threads are excluded from the bloom source (dense overlapping
+    // bridges glow softly instead of smearing into solid white bands).
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
     gl.bindVertexArray(this.fsqVAO);
@@ -286,6 +282,22 @@ export class WebGL2Renderer implements IBotanicalRenderer {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
+    // Gossamer silk web (additive shimmer) — drawn after the bloom chain.
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.mainFB);
+    gl.viewport(0, 0, this.W, this.H);
+    gl.useProgram(this.conn.p);
+    this.setSwayUniforms(this.conn, s);
+    gl.bindVertexArray(this.connVAO);
+    gl.drawArrays(gl.LINES, 0, s.connVerts);
+
+    // Composite to the default framebuffer.
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(this.fsqVAO);
     gl.useProgram(this.comp.p);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.mainTex);

@@ -111,16 +111,15 @@ export class ScenePacker {
     if (this.connPairs >= this.maxConn) return;
     const p = this.connPairs++;
     const su = this.surfU8, cu = this.connU8, sdv = this.surfDV, cdv = this.connDV;
-    // Silver-pink with distance-attenuated alpha.
-    const mix = rand() * 0.6;
-    const br = 0.45 + 0.30 * rand();
-    const cr = (0.84 + (0.98 - 0.84) * mix) * br;
-    const cg = (0.86 + (0.80 - 0.86) * mix) * br;
-    const cb = (0.95 + (0.90 - 0.95) * mix) * br;
-    const alpha = clamp(0.42 * (1.25 - dist) / 1.1, 0.05, 0.42) * (0.72 + 0.28 * rand());
+    // Luminous pale silver-rose (#ffe6f2 -> #ffffff) with distance-attenuated alpha (0.08-0.26).
+    const mix = rand();
+    const cr = 1.0;
+    const cg = 0.902 + (1.0 - 0.902) * mix;
+    const cb = 0.949 + (1.0 - 0.949) * mix;
+    const alpha = clamp(0.05 * (1.35 - dist) / 1.1, 0.012, 0.05) * (0.8 + 0.2 * rand());
     const sag = 0.25 + 0.75 * rand();
     const shimmer = rand();
-    const lenN = clamp(dist / 1.25, 0, 1);
+    const lenN = clamp(dist / 1.35, 0, 1);
     const crB = clamp(cr, 0, 1) * 255, cgB = clamp(cg, 0, 1) * 255, cbB = clamp(cb, 0, 1) * 255, aB = clamp(alpha, 0, 1) * 255;
     for (let vtx = 0; vtx < 2; vtx++) {
       const src = ((vtx === 0 ? aIdx : bIdx) * SURF_STRIDE) | 0;
@@ -148,6 +147,11 @@ export class ScenePacker {
   /** Organ type id of SURF record i (ORGANS.STEM etc.), for web pairing heuristics. */
   organAt(i: number): number {
     return Math.round((this.surfU8[i * SURF_STRIDE + 27] / 255) * ORGAN_COUNT - 0.5);
+  }
+
+  /** swayMeta edgeFactor (w) of SURF record i, normalized [0,1]. */
+  edgeAt(i: number): number {
+    return this.surfDV.getUint16(i * SURF_STRIDE + 22, true) / SWAY_U16;
   }
 
   private swapRange(buf: Uint8Array, i: number, j: number, stride: number): void {

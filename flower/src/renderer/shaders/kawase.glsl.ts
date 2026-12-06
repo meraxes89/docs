@@ -53,15 +53,10 @@ uniform float uBloomOn;
 in vec2 vUV;
 out vec4 o;
 void main() {
-  // Soft exponential tone map — unlike ACES it does not lift near-black haze,
-  // so the obsidian background and petal cores stay high-contrast.
+  // Soft exponential tone map — unlike ACES it does not lift near-black haze.
+  // Pure pitch-black void (Fix 5): zero purple/grey fog, zero background vignette.
   vec3 bloom = max(texture(uBloom, vUV).rgb - 0.03, 0.0);
   vec3 hdr = texture(uScene, vUV).rgb + bloom * uBloomStrength * uBloomOn;
-  vec3 col = 1.0 - exp(-hdr * 2.75);
-  vec2 q = vUV * 2.0 - 1.0;
-  float vig = 1.0 - 0.34 * dot(q, q);
-  // Obsidian radial vignette: #08020c core -> #030105 rim.
-  vec3 bg = mix(vec3(0.0314, 0.0078, 0.0471), vec3(0.0118, 0.0039, 0.0196), clamp(dot(q, q) * 0.55, 0.0, 1.0));
-  o = vec4(col * vig + bg, 1.0);
+  o = vec4(1.0 - exp(-hdr * 2.75), 1.0);
 }
 `;

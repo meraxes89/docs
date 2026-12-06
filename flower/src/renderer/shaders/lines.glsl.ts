@@ -60,8 +60,8 @@ void main() {
   float shim = vMeta.z;
   // Traveling shimmer along the silk; sag damps brightness at mid-span.
   float tw = 0.5 + 0.5 * sin(shim * 6.28318 + uTime * 2.4 + t * 7.0);
-  float sagDim = 1.0 - 0.25 * sag * (1.0 - abs(t * 2.0 - 1.0));
-  float a = vColor.a * sagDim * (0.72 + 0.28 * tw);
-  o = vec4(vColor.rgb * tw, a);
+  float sagDim = 1.0 - 0.2 * sag * (1.0 - abs(t * 2.0 - 1.0));
+  float a = vColor.a * sagDim * (0.88 + 0.12 * tw);
+  o = vec4(vColor.rgb * (0.7 + 0.3 * tw), a);
 }
 `;

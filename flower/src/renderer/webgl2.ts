@@ -8,15 +8,15 @@ import { CONN_STRIDE, FUZZ_STRIDE, SURF_STRIDE, type FrameState, type IBotanical
 import { mat4, mat4LookAt, mat4Mul, mat4Perspective } from '../core/math';
 import { CONN_FS, CONN_VS, FUZZ_FS, FUZZ_VS } from './shaders/lines.glsl.ts';
 import { COMPOSITE_FS, FSQ_VS, KAWASE_DOWN_FS, KAWASE_UP_FS } from './shaders/kawase.glsl.ts';
-import { SURF_CORE_FS, SURF_CORE_VS, SURF_HALO_FS, SURF_HALO_VS } from './shaders/surf.glsl.ts';
+import { SURF_CORE_FS, SURF_CORE_VS, SURF_DEPTH_FS, SURF_DEPTH_VS, SURF_HALO_FS, SURF_HALO_VS } from './shaders/surf.glsl.ts';
 
 interface Prog {
   p: WebGLProgram;
   u: Record<string, WebGLUniformLocation | null>;
 }
 
-const FOV = 0.6632; // 38 deg
-const CENTER_Y = -0.10;
+const FOV = 0.6283; // 36 deg
+const CENTER_Y = -0.08;
 
 function compile(gl: WebGL2RenderingContext, type: number, src: string): WebGLShader {
   const s = gl.createShader(type)!;
@@ -52,6 +52,7 @@ export class WebGL2Renderer implements IBotanicalRenderer {
 
   private core!: Prog;
   private halo!: Prog;
+  private depth!: Prog;
   private fuzz!: Prog;
   private conn!: Prog;
   private kdown!: Prog;
@@ -92,6 +93,7 @@ export class WebGL2Renderer implements IBotanicalRenderer {
   private initGL(): void {
     const gl = this.gl;
     this.core = link(gl, SURF_CORE_VS, SURF_CORE_FS, ['uVP', 'uTime', 'uPointer', 'uWind', 'uPointScale', 'uCamDist', 'uDpr']);
+    this.depth = link(gl, SURF_DEPTH_VS, SURF_DEPTH_FS, ['uVP', 'uTime', 'uPointer', 'uWind', 'uPointScale', 'uCamDist', 'uDpr']);
     this.halo = link(gl, SURF_HALO_VS, SURF_HALO_FS, ['uVP', 'uTime', 'uPointer', 'uWind', 'uPointScale', 'uCamDist', 'uDpr']);
     this.fuzz = link(gl, FUZZ_VS, FUZZ_FS, ['uVP', 'uTime', 'uPointer', 'uWind']);
     this.conn = link(gl, CONN_VS, CONN_FS, ['uVP', 'uTime', 'uPointer', 'uWind']);
@@ -203,10 +205,14 @@ export class WebGL2Renderer implements IBotanicalRenderer {
     this.quarterFB = quarter[0]; this.quarterTex = quarter[1];
     const aspect = w / h;
     const t = Math.tan(FOV / 2);
-    this.camDist = Math.max(5.0, 1.38 / (t * aspect));
+    // Tight macro framing; portrait viewports pull back smoothly by aspect^-0.35
+    // so the hero blooms still fill 85-95% of the viewport width. Base 2.75 is
+    // the checklist-calibrated tightest distance that keeps the bouquet at
+    // ~90% width fill with pure-black corners (2.35 covered >100% of the frame).
+    this.camDist = aspect < 1.0 ? 2.75 / Math.pow(aspect, 0.35) : 2.75;
     mat4Perspective(this.proj, FOV, aspect, 0.5, 16.0);
     const pointScale = h / (2 * t);
-    for (const pr of [this.core, this.halo]) {
+    for (const pr of [this.core, this.halo, this.depth]) {
       gl.useProgram(pr.p);
       gl.uniform1f(pr.u.uPointScale, pointScale);
       gl.uniform1f(pr.u.uDpr, this.dpr);
@@ -216,29 +222,59 @@ export class WebGL2Renderer implements IBotanicalRenderer {
   render(s: FrameState): void {
     const gl = this.gl;
     // Camera: subtle damped parallax orbit.
-    const yaw = s.pointerX * 0.10, pitch = 0.12 - s.pointerY * 0.07;
+    const yaw = s.pointerX * 0.10, pitch = 0.0128 - s.pointerY * 0.07;
     const cp = Math.cos(pitch);
     mat4LookAt(this.view,
       Math.sin(yaw) * cp * this.camDist, CENTER_Y + Math.sin(pitch) * this.camDist, Math.cos(yaw) * cp * this.camDist,
       0, CENTER_Y, 0);
     mat4Mul(this.vp, this.proj, this.view);
 
-    // Pass 1 — crisp depth cores (opaque).
+    // Pass 0 — gossamer silk web, drawn FIRST (behind everything): the plush
+    // velvet fill then dims threads crossing petal faces, so the luminous
+    // horizontal bridges read only across the black void between blooms.
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.mainFB);
     gl.viewport(0, 0, this.W, this.H);
     gl.depthFunc(gl.LEQUAL);
-    gl.depthMask(true);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.disable(gl.BLEND);
     gl.enable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+    // Depth-only prepass of all plush surface splats: the silk pass below is
+    // properly occluded behind petal faces, bright only in the black void.
+    gl.colorMask(false, false, false, false);
+    gl.useProgram(this.depth.p);
+    this.setSwayUniforms(this.depth, s);
+    gl.uniform1f(this.depth.u.uCamDist, this.camDist);
+    gl.bindVertexArray(this.surfVAO);
+    gl.drawArrays(gl.POINTS, 0, s.surfCount);
+    gl.colorMask(true, true, true, true);
+    gl.depthMask(false);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    gl.useProgram(this.conn.p);
+    this.setSwayUniforms(this.conn, s);
+    gl.bindVertexArray(this.connVAO);
+    gl.drawArrays(gl.LINES, 0, s.connVerts);
+
+    // The prepass depth served only to occlude the silk; discard it so the
+    // translucent velvet fill can accumulate freely (alpha particles must
+    // never depth-test against each other), then rebuild core depth.
+    // NOTE: depth clears are gated by depthMask — re-enable it for the clear.
+    gl.depthMask(true);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.depthMask(false);
+
+    // Pass 1 — crisp depth cores (opaque, depth write).
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
     gl.useProgram(this.core.p);
     this.setSwayUniforms(this.core, s);
     gl.uniform1f(this.core.u.uCamDist, this.camDist);
     gl.bindVertexArray(this.surfVAO);
     gl.drawArrays(gl.POINTS, 0, s.surfCount);
 
-    // Pass 2 — velvet halos + feathery rim fuzz (premultiplied alpha).
+    // Pass 2 — plush velvet fill + feathery rim fuzz (premultiplied alpha).
     gl.depthMask(false);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -281,18 +317,6 @@ export class WebGL2Renderer implements IBotanicalRenderer {
       gl.viewport(0, 0, this.hW, this.hH);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
-
-    // Gossamer silk web (additive shimmer) — drawn after the bloom chain.
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthMask(false);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.mainFB);
-    gl.viewport(0, 0, this.W, this.H);
-    gl.useProgram(this.conn.p);
-    this.setSwayUniforms(this.conn, s);
-    gl.bindVertexArray(this.connVAO);
-    gl.drawArrays(gl.LINES, 0, s.connVerts);
 
     // Composite to the default framebuffer.
     gl.disable(gl.DEPTH_TEST);

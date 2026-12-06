@@ -111,12 +111,14 @@ export class ScenePacker {
     if (this.connPairs >= this.maxConn) return;
     const p = this.connPairs++;
     const su = this.surfU8, cu = this.connU8, sdv = this.surfDV, cdv = this.connDV;
-    // Luminous pale silver-rose (#ffe6f2 -> #ffffff) with distance-attenuated alpha (0.08-0.26).
-    const mix = rand();
-    const cr = 1.0;
-    const cg = 0.902 + (1.0 - 0.902) * mix;
-    const cb = 0.949 + (1.0 - 0.949) * mix;
-    const alpha = clamp(0.05 * (1.35 - dist) / 1.1, 0.012, 0.05) * (0.8 + 0.2 * rand());
+    // Luminous silvery-white with a hint of rose (v3 Fix 6): g = 0.72 + 0.28 rand.
+    const g = 0.72 + 0.28 * rand();
+    const cr = g;
+    const cg = g * 0.95;
+    const cb = g * 0.93;
+    // Bridging-bright within the spec's 0.11-0.18 band: long spans between
+    // adjacent blooms glow brightest, short crossings stay faint.
+    const alpha = clamp(0.11 + 0.07 * dist / 1.35, 0.11, 0.18) * (0.85 + 0.15 * rand());
     const sag = 0.25 + 0.75 * rand();
     const shimmer = rand();
     const lenN = clamp(dist / 1.35, 0, 1);

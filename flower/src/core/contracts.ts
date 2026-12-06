@@ -55,9 +55,9 @@ export const ORGANS = Object.freeze({
 });
 export const ORGAN_COUNT = 6;
 
-/** Geometry budgets (v2 calibration: ultra-fine micro-stippling). */
+/** Geometry budgets (v3 polish: plush two-scale velvet, zero pinholes). */
 export const BUDGETS = Object.freeze({
-  SURF: 110000,
+  SURF: 430000,
   FUZZ: 35000,
   CONN: 6000,
 });

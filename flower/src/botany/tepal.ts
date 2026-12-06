@@ -1,4 +1,4 @@
-/** Parametric lily tepal surface P(u,v) + edge-biased sampler (v2 calibration). */
+/** Parametric lily tepal surface P(u,v) + edge-biased sampler (v3 polish). */
 
 import type { Rand } from '../core/prng';
 
@@ -9,9 +9,9 @@ export interface TepalShape {
   wMax: number;
   /** Initial angle of the midrib from vertical (rad). */
   theta0: number;
-  /** Reflex recurve added as alpha * u^1.75 (rad). */
+  /** Reflex recurve added as alpha * u^1.55 (rad). */
   alpha: number;
-  /** Midrib cupping amplitude (channel depth, dips toward the axis). */
+  /** Midrib cupping amplitude (funnel throat depth, dips toward the axis). */
   cup: number;
   /** Margin ruffling amplitude. */
   ruffle: number;
@@ -41,10 +41,10 @@ export function buildTepalTable(s: TepalShape, n = 48): TepalTable {
   let x = 0, y = 0;
   for (let i = 0; i <= n; i++) {
     const u = i / n;
-    // Deep reflex recurve: theta(u) = 0.35 + 1.55 * u^1.75 style arch.
-    const phi = s.theta0 + s.alpha * Math.pow(u, 1.75);
-    // Sharp pointed lanceolate envelope: tapers to a crisp tip at u = 1.
-    const W = s.wMax * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.62)), 1.15) * Math.pow(1 - u, 0.18);
+    // Deep funnel throat then graceful 3D recurve: theta(u) = 0.22 + 1.48 u^1.55.
+    const phi = s.theta0 + s.alpha * Math.pow(u, 1.55);
+    // Plump lanceolate belly with a smooth taper to a crisp tip: sin(pi u^0.78)^0.82.
+    const W = s.wMax * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.78)), 0.82);
     const o = i * 8;
     d[o] = x; d[o + 1] = y;
     d[o + 2] = Math.sin(phi); d[o + 3] = Math.cos(phi);
@@ -52,7 +52,7 @@ export function buildTepalTable(s: TepalShape, n = 48): TepalTable {
     d[o + 6] = W;
     if (i < n) {
       const um = (i + 0.5) / n;
-      const phim = s.theta0 + s.alpha * Math.pow(um, 1.75);
+      const phim = s.theta0 + s.alpha * Math.pow(um, 1.55);
       x += ds * Math.sin(phim);
       y += ds * Math.cos(phim);
     }
@@ -82,21 +82,21 @@ const frame = new Float32Array(7);
 /**
  * Tepal point in the tepal-local arch frame.
  * out[o..o+2] = (radial, height, tangentialWidth).
- * out[o+3..o+5] = approximate surface normal in the same frame.
+ * out[o+3..o+5] = analytic surface normal in the same frame.
  * out[o+6] = half-width W(u) (for edge-distance logic).
  */
 export function tepalPoint(tab: TepalTable, u: number, v: number, out: Float32Array, o: number): void {
   tableAt(tab, u, frame);
-  // Crisp edge ruffling along |v| > 0.6 + midrib cupping:
-  // h(u, v) = -0.045 (1 - v^2) sin(pi u) + 0.028 |v|^2.4 sin(7 pi u + phi)
+  // Gentle organic margin ruffle + funnel cupping (v3):
+  // h(u, v) = -0.065 (1 - v^2) sin(pi u) + 0.018 |v|^2.2 sin(4.5 pi u + phi)
   const cupDip = tab.cup * (1 - v * v) * Math.sin(Math.PI * u);
-  const ruf = tab.ruffle * Math.pow(Math.abs(v), 2.4) * Math.sin(7 * Math.PI * u + tab.phase);
+  const ruf = tab.ruffle * Math.pow(Math.abs(v), 2.2) * Math.sin(4.5 * Math.PI * u + tab.phase);
   const alongN = ruf - cupDip;
   out[o] = frame[0] + frame[4] * alongN;
   out[o + 1] = frame[1] + frame[5] * alongN;
   out[o + 2] = v * frame[6];
-  // Normal: in-plane normal tilted by cupping slope across the width.
-  const tilt = tab.cup * v * 1.2 * Math.sin(Math.PI * u);
+  // Analytic-ish normal: in-plane normal tilted by the cupping slope d(h)/dv.
+  const tilt = tab.cup * v * 1.6 * Math.sin(Math.PI * u);
   const nl = Math.hypot(frame[4], frame[5], tilt) || 1;
   out[o + 3] = frame[4] / nl;
   out[o + 4] = frame[5] / nl;

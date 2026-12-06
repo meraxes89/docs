@@ -1,0 +1,63 @@
+name: Deploy Flower
+
+# CI/CD for flower/ — builds the procedural Stargazer Lily WebGL2 engine and
+# deploys it to GitHub Pages. Triggers only when the flower sources change.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'flower/**'
+      - '.github/workflows/deploy-flower.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: flower/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: flower
+
+      - name: Typecheck (tsc --noEmit)
+        run: npm run typecheck
+        working-directory: flower
+
+      - name: Build
+        run: npm run build
+        working-directory: flower
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: flower/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

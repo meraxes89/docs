@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="100% procedural Stargazer lily bouquet suspended in a gossamer silk web — raw WebGL2 point cloud, zero assets.">
+  <title>Stargazer Lily — Procedural Botanical WebGL2</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23e81e72'/%3E%3C/svg%3E">
+  <style>
+    :root { color-scheme: dark; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; overflow: hidden;
+      background: #030105;
+    }
+    #stage { position: fixed; inset: 0; display: block; width: 100vw; height: 100vh; }
+    #loading {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      color: #d8b8c8; font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      letter-spacing: 0.18em; text-transform: uppercase; pointer-events: none;
+      transition: opacity 0.6s ease;
+    }
+    #fallback {
+      position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+      text-align: center; padding: 24px; box-sizing: border-box;
+      background: radial-gradient(120% 120% at 50% 35%, #08020c 0%, #030105 78%);
+      color: #e8d8e2; font: 15px/1.7 system-ui, -apple-system, sans-serif;
+    }
+    #fallback h1 { font-size: 20px; font-weight: 600; margin: 0 0 10px; color: #e81e72; letter-spacing: 0.04em; }
+    #fallback p { margin: 4px 0; color: #b9a4b4; }
+    #fallback.show { display: flex; }
+    @media (prefers-reduced-motion: reduce) { #loading { animation: none; } }
+  </style>
+</head>
+<body>
+  <canvas id="stage" aria-label="Procedural Stargazer lily bouquet in a gossamer web"></canvas>
+  <div id="loading" aria-hidden="true">germinating</div>
+  <div id="fallback" role="alert">
+    <div>
+      <h1>Stargazer Lily</h1>
+      <p>This visualization requires a browser with WebGL2 support.</p>
+      <p>Please try a current release of Chrome, Edge, Firefox, or Safari.</p>
+    </div>
+  </div>
+  <script type="module" src="/src/app/main.ts"></script>
+</body>
+</html>

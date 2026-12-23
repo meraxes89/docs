@@ -1,0 +1,81 @@
+name: Build Termux Android arm64 Python Wheels
+
+on:
+  workflow_dispatch:
+    inputs:
+      pydantic_core_version:
+        description: "pydantic-core version to build"
+        required: false
+        default: "2.50.5"
+      python_version:
+        description: "Termux Python minor version"
+        required: false
+        default: "3.14"
+
+jobs:
+  build-pydantic-core:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Setup Rust stable + aarch64-linux-android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Setup Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install maturin & dpkg/zstd
+        run: |
+          pip install --upgrade pip "maturin>=1.14.1,<2"
+          sudo apt-get update -qq && sudo apt-get install -y -qq dpkg-dev zstd
+
+      - name: Download & extract Termux Python headers and libpython
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/termux-py
+          REPO="https://packages-cf.termux.dev/apt/termux-main"
+          curl -fsSL "$REPO/dists/stable/main/binary-aarch64/Packages" -o /tmp/Packages
+          DEB_PATH=$(awk '/^Package: python$/{f=1} f && /^Filename:/{print $2; exit}' /tmp/Packages)
+          echo "Downloading $REPO/$DEB_PATH"
+          curl -fsSL "$REPO/$DEB_PATH" -o /tmp/termux-python.deb
+          dpkg-deb -x /tmp/termux-python.deb /tmp/termux-py
+          ls -la /tmp/termux-py/data/data/com.termux/files/usr/lib/libpython*
+          ls -la /tmp/termux-py/data/data/com.termux/files/usr/include/python*
+
+      - name: Download pydantic-core sdist & cross-compile wheel
+        env:
+          PYVER: ${{ inputs.python_version }}
+          PCVER: ${{ inputs.pydantic_core_version }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/build /tmp/wheels
+          cd /tmp/build
+          pip download --no-binary :all: --no-deps "pydantic-core==$PCVER"
+          tar -xf pydantic_core-*.tar.gz
+          cd pydantic_core-*
+
+          NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          TOOLCHAIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          export CC_aarch64_linux_android="$TOOLCHAIN/bin/aarch64-linux-android24-clang"
+          export CXX_aarch64_linux_android="$TOOLCHAIN/bin/aarch64-linux-android24-clang++"
+          export AR_aarch64_linux_android="$TOOLCHAIN/bin/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/bin/aarch64-linux-android24-clang"
+
+          PY_ROOT="/tmp/termux-py/data/data/com.termux/files/usr"
+          export PYO3_CROSS_PYTHON_VERSION="$PYVER"
+          export PYO3_CROSS_LIB_DIR="$PY_ROOT/lib"
+          export PYO3_CROSS_INCLUDE_DIR="$PY_ROOT/include/python$PYVER"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-L$PY_ROOT/lib -C link-arg=-lpython$PYVER"
+
+          maturin build --release --target aarch64-linux-android --interpreter "python$PYVER" --out /tmp/wheels
+
+          ls -la /tmp/wheels
+
+      - name: Upload wheel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: termux-wheels-arm64
+          path: /tmp/wheels/*.whl
+          retention-days: 7

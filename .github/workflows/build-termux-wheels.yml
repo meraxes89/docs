@@ -52,9 +52,11 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/build /tmp/wheels
           cd /tmp/build
-          pip download --no-binary :all: --no-deps "pydantic-core==$PCVER"
-          tar -xf pydantic_core-*.tar.gz
-          cd pydantic_core-*
+          SDIST_URL=$(python3 -c "import json, urllib.request; d=json.loads(urllib.request.urlopen('https://pypi.org/pypi/pydantic-core/${PCVER}/json').read()); print([u['url'] for u in d['urls'] if u['packagetype']=='sdist'][0])")
+          echo "Downloading $SDIST_URL"
+          curl -fsSL "$SDIST_URL" -o sdist.tar.gz
+          tar -xf sdist.tar.gz
+          cd "pydantic_core-${PCVER}"
 
           NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
           TOOLCHAIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"

@@ -1,0 +1,87 @@
+name: Generic Encrypted CPU Shard Runner
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git branch/SHA in private repo"
+        required: true
+        default: "main"
+      data_tag:
+        description: "Private release tag containing c10_data.tar.gz"
+        required: true
+        default: "exp-data-v1"
+      script:
+        description: "Command to run inside private repo (receives SHARD_ID and OUT_DIR env vars)"
+        required: true
+      shards:
+        description: "JSON array of shard IDs (e.g. [0,1,2,3,4])"
+        required: true
+        default: "[0,1,2,3,4]"
+      run_tag:
+        description: "Opaque run tag for artifact naming"
+        required: true
+        default: "exp"
+
+permissions:
+  contents: read
+
+jobs:
+  shard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard_id: ${{ fromJson(inputs.shards) }}
+    steps:
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Checkout private repo into temp workspace
+        uses: actions/checkout@v4
+        with:
+          repository: meraxes89/novartis-breastcancer
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.PRIVATE_REPO_PAT }}
+          path: work
+          persist-credentials: false
+
+      - name: Run encrypted shard (stdout suppressed on public runner)
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_PAT }}
+          DATA_TAG: ${{ inputs.data_tag }}
+          SHARD_ID: ${{ matrix.shard_id }}
+          OUT_DIR: ${{ runner.temp }}/shard_out_${{ matrix.shard_id }}
+          EXP_PASSPHRASE: ${{ secrets.EXP_PASSPHRASE }}
+          EXP_CMD: ${{ inputs.script }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          cd work
+          {
+            gh release download "$DATA_TAG" --repo meraxes89/novartis-breastcancer --pattern "c10_data.tar.gz" --dir "${{ runner.temp }}"
+            tar -xzf "${{ runner.temp }}/c10_data.tar.gz" -C .
+            uv venv .venv --python 3.13
+            source .venv/bin/activate
+            uv pip install -q numpy pandas scipy scikit-learn scikit-survival catboost xgboost lightgbm torch --extra-index-url https://download.pytorch.org/whl/cpu
+            echo "[shard $SHARD_ID] start nproc=$(nproc)"
+            eval "$EXP_CMD"
+            echo "[shard $SHARD_ID] done"
+          } > "$OUT_DIR/shard.log" 2>&1 || {
+            echo "[shard $SHARD_ID] FAILED (see encrypted log artifact)"
+          }
+          tar -czf "${{ runner.temp }}/shard_${SHARD_ID}.tar.gz" -C "$OUT_DIR" .
+          openssl enc -aes-256-cbc -pbkdf2 -salt \
+            -in "${{ runner.temp }}/shard_${SHARD_ID}.tar.gz" \
+            -out "${{ runner.temp }}/shard_${SHARD_ID}.tar.gz.enc" \
+            -pass env:EXP_PASSPHRASE
+          echo "Encrypted shard $SHARD_ID ready"
+
+      - name: Upload encrypted shard artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.run_tag }}-shard-${{ matrix.shard_id }}
+          path: ${{ runner.temp }}/shard_${SHARD_ID}.tar.gz.enc
+          retention-days: 1
+          if-no-files-found: error

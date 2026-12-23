@@ -82,6 +82,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.run_tag }}-shard-${{ matrix.shard_id }}
-          path: ${{ runner.temp }}/shard_${SHARD_ID}.tar.gz.enc
+          path: ${{ runner.temp }}/shard_${{ matrix.shard_id }}.tar.gz.enc
           retention-days: 1
           if-no-files-found: error

@@ -22,6 +22,11 @@ on:
         description: "Opaque run tag for artifact naming"
         required: true
         default: "exp"
+      stream_logs:
+        description: "Stream plaintext stdout/stderr live in workflow logs (public)"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -47,7 +52,7 @@ jobs:
           path: work
           persist-credentials: false
 
-      - name: Run encrypted shard (stdout suppressed on public runner)
+      - name: Run shard (live logs when stream_logs=true, artifact always encrypted)
         env:
           GH_TOKEN: ${{ secrets.PRIVATE_REPO_PAT }}
           DATA_TAG: ${{ inputs.data_tag }}
@@ -55,11 +60,12 @@ jobs:
           OUT_DIR: ${{ runner.temp }}/shard_out_${{ matrix.shard_id }}
           EXP_PASSPHRASE: ${{ secrets.EXP_PASSPHRASE }}
           EXP_CMD: ${{ inputs.script }}
+          STREAM_LOGS: ${{ inputs.stream_logs }}
         run: |
           set -euo pipefail
           mkdir -p "$OUT_DIR"
           cd work
-          {
+          run_body() {
             gh release download "$DATA_TAG" --repo meraxes89/novartis-breastcancer --pattern "c10_data.tar.gz" --dir "${{ runner.temp }}"
             tar -xzf "${{ runner.temp }}/c10_data.tar.gz" -C .
             uv venv .venv --python 3.13
@@ -68,9 +74,16 @@ jobs:
             echo "[shard $SHARD_ID] start nproc=$(nproc)"
             eval "$EXP_CMD"
             echo "[shard $SHARD_ID] done"
-          } > "$OUT_DIR/shard.log" 2>&1 || {
-            echo "[shard $SHARD_ID] FAILED (see encrypted log artifact)"
           }
+          if [ "$STREAM_LOGS" = "true" ]; then
+            run_body 2>&1 | tee "$OUT_DIR/shard.log" || {
+              echo "[shard $SHARD_ID] FAILED"
+            }
+          else
+            run_body > "$OUT_DIR/shard.log" 2>&1 || {
+              echo "[shard $SHARD_ID] FAILED (see encrypted log artifact)"
+            }
+          fi
           tar -czf "${{ runner.temp }}/shard_${SHARD_ID}.tar.gz" -C "$OUT_DIR" .
           openssl enc -aes-256-cbc -pbkdf2 -salt \
             -in "${{ runner.temp }}/shard_${SHARD_ID}.tar.gz" \

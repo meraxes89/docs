@@ -79,7 +79,7 @@ jobs:
           tar -czf "${{ runner.temp }}/shard_${SHARD_ID}.tar.gz" -C "$OUT_DIR" .
           openssl enc -aes-256-cbc -pbkdf2 -salt \
             -in "${{ runner.temp }}/shard_${SHARD_ID}.tar.gz" \
-            -out "${{ runner.temp }}/shard_${SHARD_ID}.tar.gz.enc" \
+            -out "${{ runner.temp }}/shard_${{ matrix.shard_id }}.tar.gz.enc" \
             -pass env:EXP_PASSPHRASE
           echo "Encrypted shard $SHARD_ID ready"
 
@@ -87,6 +87,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.run_tag }}-shard-${{ matrix.shard_id }}
-          path: ${{ runner.temp }}/shard_${SHARD_ID}.tar.gz.enc
+          path: ${{ runner.temp }}/shard_${{ matrix.shard_id }}.tar.gz.enc
           retention-days: 1
           if-no-files-found: error

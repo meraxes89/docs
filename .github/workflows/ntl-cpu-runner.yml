@@ -52,7 +52,7 @@ jobs:
         env:
           SHARD_ID: ${{ matrix.shard_id }}
           OUT_DIR: ${{ runner.temp }}/shard_out_${{ matrix.shard_id }}
-          EXP_PASSPHRASE: ${{ secrets.EXP_PASSPHRASE }}
+          NTL_PASSPHRASE: ${{ secrets.NTL_PASSPHRASE }}
           EXP_CMD: ${{ inputs.script }}
           STREAM_LOGS: ${{ inputs.stream_logs }}
         run: |
@@ -80,7 +80,7 @@ jobs:
           openssl enc -aes-256-cbc -pbkdf2 -salt \
             -in "${{ runner.temp }}/shard_${SHARD_ID}.tar.gz" \
             -out "${{ runner.temp }}/shard_${{ matrix.shard_id }}.tar.gz.enc" \
-            -pass env:EXP_PASSPHRASE
+            -pass env:NTL_PASSPHRASE
           echo "Encrypted shard $SHARD_ID ready"
 
       - name: Upload encrypted shard artifact

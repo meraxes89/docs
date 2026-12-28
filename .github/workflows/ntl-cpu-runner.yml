@@ -1,0 +1,92 @@
+name: NTL Encrypted CPU Shard Runner
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git branch/SHA in private repo meraxes89/name-that-llm"
+        required: true
+        default: "main"
+      script:
+        description: "Command to run inside private repo (receives SHARD_ID and OUT_DIR env vars)"
+        required: true
+      shards:
+        description: "JSON array of shard IDs (e.g. [0] or [0,1,2,3,4])"
+        required: true
+        default: "[0]"
+      run_tag:
+        description: "Opaque run tag for artifact naming"
+        required: true
+        default: "ntl-exp"
+      stream_logs:
+        description: "Stream plaintext stdout/stderr live in workflow logs (public)"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  shard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard_id: ${{ fromJson(inputs.shards) }}
+    steps:
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Checkout private repo into temp workspace
+        uses: actions/checkout@v4
+        with:
+          repository: meraxes89/name-that-llm
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.PRIVATE_REPO_PAT }}
+          path: work
+          persist-credentials: false
+
+      - name: Run shard (live logs when stream_logs=true, artifact always encrypted)
+        env:
+          SHARD_ID: ${{ matrix.shard_id }}
+          OUT_DIR: ${{ runner.temp }}/shard_out_${{ matrix.shard_id }}
+          EXP_PASSPHRASE: ${{ secrets.EXP_PASSPHRASE }}
+          EXP_CMD: ${{ inputs.script }}
+          STREAM_LOGS: ${{ inputs.stream_logs }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          cd work
+          run_body() {
+            uv venv .venv --python 3.13
+            source .venv/bin/activate
+            uv pip install -q numpy pandas scipy scikit-learn pyarrow
+            echo "[ntl shard $SHARD_ID] start nproc=$(nproc)"
+            eval "$EXP_CMD"
+            echo "[ntl shard $SHARD_ID] done"
+          }
+          if [ "$STREAM_LOGS" = "true" ]; then
+            run_body 2>&1 | tee "$OUT_DIR/shard.log" || {
+              echo "[ntl shard $SHARD_ID] FAILED"
+            }
+          else
+            run_body > "$OUT_DIR/shard.log" 2>&1 || {
+              echo "[ntl shard $SHARD_ID] FAILED (see encrypted log artifact)"
+            }
+          fi
+          tar -czf "${{ runner.temp }}/shard_${SHARD_ID}.tar.gz" -C "$OUT_DIR" .
+          openssl enc -aes-256-cbc -pbkdf2 -salt \
+            -in "${{ runner.temp }}/shard_${SHARD_ID}.tar.gz" \
+            -out "${{ runner.temp }}/shard_${SHARD_ID}.tar.gz.enc" \
+            -pass env:EXP_PASSPHRASE
+          echo "Encrypted shard $SHARD_ID ready"
+
+      - name: Upload encrypted shard artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.run_tag }}-shard-${{ matrix.shard_id }}
+          path: ${{ runner.temp }}/shard_${SHARD_ID}.tar.gz.enc
+          retention-days: 1
+          if-no-files-found: error

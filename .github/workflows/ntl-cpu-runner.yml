@@ -38,6 +38,9 @@ jobs:
     steps:
       - name: Install uv
         uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+          ignore-empty-workdir: true
 
       - name: Checkout private repo into temp workspace
         uses: actions/checkout@v4
@@ -55,6 +58,7 @@ jobs:
           NTL_PASSPHRASE: ${{ secrets.NTL_PASSPHRASE }}
           EXP_CMD: ${{ inputs.script }}
           STREAM_LOGS: ${{ inputs.stream_logs }}
+          PYTHONUNBUFFERED: "1"
         run: |
           set -euo pipefail
           mkdir -p "$OUT_DIR"
@@ -63,18 +67,24 @@ jobs:
             uv venv .venv --python 3.13
             source .venv/bin/activate
             uv pip install -q numpy pandas scipy scikit-learn pyarrow
-            echo "[ntl shard $SHARD_ID] start nproc=$(nproc)"
+            echo "$(date -u +'%Y-%m-%dT%H:%M:%SZ') | [ntl shard $SHARD_ID] start nproc=$(nproc)"
             eval "$EXP_CMD"
-            echo "[ntl shard $SHARD_ID] done"
+            echo "$(date -u +'%Y-%m-%dT%H:%M:%SZ') | [ntl shard $SHARD_ID] done"
           }
+          rc=0
           if [ "$STREAM_LOGS" = "true" ]; then
-            run_body 2>&1 | tee "$OUT_DIR/shard.log" || {
-              echo "[ntl shard $SHARD_ID] FAILED"
-            }
+            set +e
+            run_body 2>&1 | tee "$OUT_DIR/shard.log"
+            rc=${PIPESTATUS[0]}
+            set -e
           else
-            run_body > "$OUT_DIR/shard.log" 2>&1 || {
-              echo "[ntl shard $SHARD_ID] FAILED (see encrypted log artifact)"
-            }
+            set +e
+            run_body > "$OUT_DIR/shard.log" 2>&1
+            rc=$?
+            set -e
+          fi
+          if [ "$rc" -ne 0 ]; then
+            echo "$(date -u +'%Y-%m-%dT%H:%M:%SZ') | [ntl shard $SHARD_ID] FAILED (exit=$rc)"
           fi
           tar -czf "${{ runner.temp }}/shard_${SHARD_ID}.tar.gz" -C "$OUT_DIR" .
           openssl enc -aes-256-cbc -pbkdf2 -salt \
@@ -82,11 +92,17 @@ jobs:
             -out "${{ runner.temp }}/shard_${{ matrix.shard_id }}.tar.gz.enc" \
             -pass env:NTL_PASSPHRASE
           echo "Encrypted shard $SHARD_ID ready"
+          echo "SHARD_RC=$rc" >> "$GITHUB_ENV"
 
       - name: Upload encrypted shard artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.run_tag }}-shard-${{ matrix.shard_id }}
           path: ${{ runner.temp }}/shard_${{ matrix.shard_id }}.tar.gz.enc
           retention-days: 1
-          if-no-files-found: error
+          if-no-files-found: warn
+
+      - name: Enforce shard exit code
+        if: env.SHARD_RC != '0'
+        run: exit "$SHARD_RC"
